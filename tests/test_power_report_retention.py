@@ -36,6 +36,6 @@ class PowerReportRetentionTests(unittest.TestCase):
             (work / "Cargo.toml").write_text(
                 '[package]\nname="power-report-retention"\nversion="0.1.0"\nedition="2024"\n'
                 '[dependencies]\nsedsnet={package="SEDSnet",path="inputs/source",default-features=false,'
-                'features=["discovery","timesync","serde","serde_json","cryptography","compact-packet-store"]}\n'
+                'features=["timesync","serde","serde_json","compact-packet-store"]}\n'
                 'serde_json={version="1",default-features=false,features=["alloc"]}\n')
             subprocess.run(["cargo", "run", "--offline", "--quiet"], cwd=work, check=True, timeout=180)
