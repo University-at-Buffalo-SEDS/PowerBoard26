@@ -1,10 +1,17 @@
 # PowerBoard26 firmware
 
 PowerBoard26 targets the STM32G491 and participates in the avionics SEDSNet
-CAN-FD network. It uses rolling SEDSNet `main` and SEDS LaunchCore v1.0.0, fetched by
+CAN-FD network. It uses rolling SEDSNet `main` and SEDS LaunchCore 3.0 (pinned commit), fetched by
 CMake without submodules. Linker scripts, bootloader placement, firmware slot,
 OTA delta storage, and persistent-data storage are derived from
 `Bootloader/board_config.h`.
+
+The bootloader is a LaunchCore 3.0 signing bootloader: it runs only images
+signed with the team key (`keys/seds-signing.pub`), so `./build.py build`
+signs the image and asks for the key passphrase; `--no-sign` builds a bench
+bootloader instead. The 32 KiB bootloader region moved slot A to `0x08008000`:
+boards on the old layout need one wired factory flash. See
+[docs/launchcore-security.md](docs/launchcore-security.md).
 
 ## Build, flash, and OTA
 
