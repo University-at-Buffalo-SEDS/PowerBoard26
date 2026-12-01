@@ -1,4 +1,8 @@
 #include "board_clock_us.h"
+#include "sedsnet_link_estimate.h"
+/* CAN nominal bit rate: PLL 170 MHz / prescaler 10 / (1 + 13 + 3) tq: the avionics CAN-FD bus,
+ * frames without bit-rate switch (main.c MX_FDCAN2_Init). */
+#define BOARD_CAN_NOMINAL_BIT_RATE 1000000U
 #include "can_tx_queue.h"
 #include "board_commissioning.h"
 
@@ -729,6 +733,13 @@ static SedsResult init_telemetry_router_locked(void) {
   if (g_can_side_id < 0) {
     printf("Error: failed to add CAN side: %ld\r\n", (long)g_can_side_id);
     g_can_side_id = -1;
+  }
+  if (g_can_side_id >= 0) {
+    /* SEDSnet 9 path scheduling: the CAN link's rate and one-way latency
+     * (sedsnet_link_estimate.h); measurement refines both. */
+    (void)seds_router_set_side_link_estimate(
+        r, g_can_side_id, SEDSNET_LINK_CAN_FD_RATE_BPS(BOARD_CAN_NOMINAL_BIT_RATE),
+        SEDSNET_LINK_CAN_LATENCY_US);
   }
 
   /* The router and its CAN side exist. Everything below is an optional
