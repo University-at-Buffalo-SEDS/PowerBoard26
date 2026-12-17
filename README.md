@@ -1,5 +1,7 @@
 # PowerBoard26 firmware
 
+**Firmware design** · [SDD (PDF)](docs/PowerBoard26-SDD.pdf) · [Editable source](docs/sdd/README.md) · [Overleaf ZIP](docs/PowerBoard26-SDD-Overleaf.zip)
+
 PowerBoard26 targets the STM32G491 and participates in the avionics SEDSNet
 CAN-FD network. It uses rolling SEDSNet `main` and SEDS LaunchCore 3.0 (pinned commit), fetched by
 CMake without submodules. Linker scripts, bootloader placement, firmware slot,

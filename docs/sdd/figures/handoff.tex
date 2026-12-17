@@ -1,0 +1,10 @@
+\begin{tikzpicture}[every node/.append style={font=\sffamily\small},block/.style={minimum width=4.5cm,minimum height=1.35cm}]
+\node[src,block] (a) at (-5.55,0) {New result\\Store source time};
+\node[box,block] (b) at (0,0) {Replace old pending\\value for this type};
+\node[buff,block] (c) at (5.55,0) {Take snapshot\\Check age};
+\node[box,block] (d) at (5.55,-2.05) {Submit fresh value\\to SEDSnet};
+\node[sinkbox,block] (e) at (0,-2.05) {On refusal\\check newer owner};
+\node[sinkbox,block] (f) at (-5.55,-2.05) {Retry if still fresh\\after 100 ms};
+\draw[lead] (a)--(b);\draw[lead] (b)--(c);\draw[lead] (c)--(d);
+\draw[lead] (d)--(e);\draw[lead] (e)--(f);
+\end{tikzpicture}

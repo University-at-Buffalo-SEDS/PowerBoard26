@@ -1,0 +1,22 @@
+\sheet{checks}{PowerBoard26 / Verification}{Diagnosing a missing reading}
+\id{BOARD_HEALTH} normally runs on a five-second gate. Interpret the 24 unsigned 32-bit words within a single boot. Check the version and flags first. The separate MCU temperature path attempts a reading at most every five seconds.
+\begin{tbl}{L{33mm}Y}
+\thd{Words from 0}&\thd{What to inspect}\\\midrule
+0--6 & Version, flags, low and high uptime, clock frequency, reset and watchdog information.\\
+12 & CAN receive drops. Compare the change across the capture interval.\\
+16--17 & Monitor tag and presence mask. Bit 0 indicates voltage and bit 1 indicates current.\\
+18--19 & Reported retry delay in ms and cumulative retries. Check which monitor is missing.\\
+22 & Tagged synchronization status when available.\\
+\end{tbl}
+\topic{Trace the symptom}
+\begin{tbl}{L{42mm}Y}
+\thd{Observation}&\thd{Next comparison}\\\midrule
+Voltage only & Follow the current monitor’s presence bit, differential result and pending flag. The voltage worker path can remain healthy.\\
+Gaps near 1 s & Compare the actual trigger interval with the age of the last pending value. Check for expiry after local refusal.\\
+Reconnection & Match sender and source timestamps. Reliable unordered delivery permits a late packet to arrive after a newer reading.\\
+\end{tbl}
+\topic{Boot and update boundary}
+The board layout in \id{Bootloader/board_config.h} separates the running image, update space and persistent store. The application handles the OTA stream on port 4510. LaunchCore verifies signed production images and selects the boot image. Record the image options and the resolved SEDSnet revision because the build follows its main branch.
+\topic{Verification scope}
+5 selected host tests passed. See the project README for the modules. These checks do not measure bus capacity, task margins or timing on a physical board.
+\evidence{\id{board_health.c}, \id{board_temperature.c}, \id{app_threadx.c}, \id{ota_stream.c}, \id{CMakeLists.txt} and \id{tests/}.}

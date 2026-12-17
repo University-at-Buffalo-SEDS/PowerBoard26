@@ -1,0 +1,29 @@
+\sheet{power}{Avionics bay / PowerBoard26 / STM32G491}{Power monitor sampling}
+Power reads two external LTC2990 monitors on I\textsuperscript{2}C2. One provides voltage and the other current. Each monitor has its own initialization state. A missing device can enter retry while the responding device continues to provide data.
+\fig{power}{One pass through the monitor service. Retry state belongs to each device. The publication worker can revisit a pending value before the next acquisition pass.}
+\begin{tbl}{L{33mm}ccY}
+\taskhead
+Sensor & 2 & 3 & Try both devices at startup. Sleep for the configured period, service monitors that are due and stage values with timestamps.\\
+Telemetry & 3 & 15 & Process the router and publish pending values outside the snapshot's short critical section. The normal loop sleeps one tick.\\
+\end{tbl}
+\topic{What the 1~Hz setting controls}
+\id{PB_TELEMETRY_RATE_HZ} defaults to 1.0. The sensor worker converts it to a 1000-tick sleep. Each active monitor step triggers a conversion, waits 10~ms and checks for fresh register data. Two healthy monitors therefore add about 20~ms of waits plus bus time. The resulting interval is typically longer than one second. The internal MCU temperature path is separate.
+
+The worker retains a latest value and acquisition time per stream. If submission fails, Telemetry can retry after 100~ms while the value is less than 1000~ms old. A newer sample takes precedence. After submission the schema requests reliable unordered delivery for both battery types.
+\topic{Reading a partial result}
+The voltage and current samples have separate timestamps and presence bits. Graph each one against its own capture time. When one monitor disappears, leave a gap in that series. An old voltage paired with a new current can give a misleading estimate of instantaneous power.
+\evidence{\id{sensor_thread.c}, \id{telemetry_rate.h}, \id{power_monitor_retry.h}, \id{ltc2990.c}, \id{telemetry_thread.c} and \id{board_health.c}.}
+\sheet{detail}{PowerBoard26 / Data handling}{Lifetime of a battery reading}
+Voltage and current have independent pending bits. Sensor timestamps each reading before publication. Telemetry copies the snapshot with interrupts masked briefly and releases the mask before calling the router.
+\fig{handoff}{The lower row traces the refusal path. Successful submission ends local retention. Reliable delivery then belongs to SEDSnet.}
+\begin{tbl}{L{37mm}Y}
+\thd{Step}&\thd{What the driver computes}\\\midrule
+Voltage & Read four single-ended channels. The voltage path masks the lower 14 bits and scales the code by \(5/16384\) V. The reported battery voltage is the first channel times 2.8.\\
+Current & Use differential readings from V1 and V3. The first result supplies the report. Conversion accounts for the \(5\,\mathrm{m}\Omega\) shunt and the \(10000/81500\) divider. Positive draw has positive sign.\\
+Availability & An unavailable reading cannot be substituted with zero. Verify the individual monitor’s presence bit and sample time.\\
+Recovery & Missing monitors retry independently. Delays double through 1, 2, 4, 8, 16 and 32 seconds, then remain capped.\\
+\end{tbl}
+\topic{An example under queue pressure}
+A fresh value arrives at 0 ms. If the first submission fails immediately, another attempt becomes eligible at 100 ms. Repeated refusals can leave the same sample pending at 900 ms. At 1000 ms it has expired. A newer sample supersedes it even if an older attempt is completing. These are eligibility times. The worker may run later.
+\note{Trace check}{Compare the time of the accepted reading with its source time. A retry can shorten the gap between delivered packets even though the ADC acquisition period stayed the same.}
+\evidence{\id{sensor_thread.c}, \id{ltc2990.c/.h}, \id{power_monitor_retry.h} and \id{tests/test_power_report_retention.py}.}
