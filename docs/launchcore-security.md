@@ -1,7 +1,7 @@
 # LaunchCore 3.0 security model
 
 PowerBoard26 runs the SEDS LaunchCore 3.0 security model (LaunchCore
-3.3.0, `32f52fa`, pinned in `cmake/launchcore_stm32.cmake`): the bootloader checks an Ed25519
+4.0.0, `69fe9be`, pinned in `cmake/launchcore_stm32.cmake`): the bootloader checks an Ed25519
 signature on every application image it installs or boots, and trusts only
 the team signing key. LaunchCore's own documents describe the model in full:
 `docs/security_model.md`, `docs/key_management.md`, `docs/provisioning.md`
@@ -90,6 +90,28 @@ Only the bootloader region and slot A changed; the delta region, metadata and pe
 | Application | 402,360 B of 474,624 (72,264 B free) | 402,344 B of 458,240 (55,896 B free, 87.8 %) |
 
 The application keeps LaunchCore's software CRC-32 and is within a few bytes of its 2.x size. An application built with the CRC-unit backend (`crc32_stm32.c`, about +0.6 KB) failed the full-bay network simulation on Valve: the backend masks interrupts while it borrows the CRC unit that `Core/Src/board_crc32.c` uses for SEDSnet frames, and Valve then dropped CAN TX frames (14 rejections) and ThreadX's check of its data-acquisition thread stack failed in 4 of 5 runs. With the software CRC-32 in the application there were no rejections and that check failed in 1 of 8 runs (0 of 2 for the 2.x firmware); the remaining failure is a write into that stack array (the watermark stays at 2.9 KB free) and is an open item for the Valve firmware. The application only checks metadata and persistent records, so the software CRC costs nothing measurable; the bootloader, which checks the whole image on every boot, uses the CRC unit.
+
+## LaunchCore 4: one bootloader, version 2
+
+LaunchCore 4.0.0 makes two bootloader copies the default; the PowerBoard opts
+out with `LAUNCHCORE_BOOTLOADER_COPIES 0` in
+`Bootloader/board_launchcore_config.h`, which the bootloader and the
+application both include (`LAUNCHCORE_CONFIG_FILE`). Two copies of the
+20,744 B signing bootloader (22 KiB each with the copy trailer, in 2 KiB
+pages) plus a first-stage page need about 46 KiB, more than the 32 KiB region.
+They would move slot A, which needs a wired flash of every board, and the
+application's delta OTA receiver carries application images only, so a
+bootloader copy could not be updated over the air anyway. The flash layout
+above stays as it is.
+
+The same header sets `LAUNCHCORE_BOOTLOADER_VERSION 2`. Boards flashed before
+LaunchCore 4 run version 1 (LaunchCore's default, never set here before). The
+new bootloader reaches a board through a wired factory flash.
+
+With 3.4.0, 3.5.0 and 4.0.0 nothing else changes for the PowerBoard (no
+thermal driver, no recovery link, no first stage). The Release build is
+byte-identical to the 3.3.0 one except the version constant in the bootloader
+(bootloader 20,744 B of 32,768; application 404,064 B of 458,240).
 
 ## Provisioning
 
