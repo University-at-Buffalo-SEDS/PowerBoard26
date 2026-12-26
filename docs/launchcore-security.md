@@ -1,7 +1,7 @@
 # LaunchCore 3.0 security model
 
 PowerBoard26 runs the SEDS LaunchCore 3.0 security model (LaunchCore
-4.0.0, `69fe9be`, pinned in `cmake/launchcore_stm32.cmake`): the bootloader checks an Ed25519
+4.1.0, `ae6c7b2`, pinned in `cmake/launchcore_stm32.cmake`): the bootloader checks an Ed25519
 signature on every application image it installs or boots, and trusts only
 the team signing key. LaunchCore's own documents describe the model in full:
 `docs/security_model.md`, `docs/key_management.md`, `docs/provisioning.md`
@@ -91,7 +91,7 @@ Only the bootloader region and slot A changed; the delta region, metadata and pe
 
 The application keeps LaunchCore's software CRC-32 and is within a few bytes of its 2.x size. An application built with the CRC-unit backend (`crc32_stm32.c`, about +0.6 KB) failed the full-bay network simulation on Valve: the backend masks interrupts while it borrows the CRC unit that `Core/Src/board_crc32.c` uses for SEDSnet frames, and Valve then dropped CAN TX frames (14 rejections) and ThreadX's check of its data-acquisition thread stack failed in 4 of 5 runs. With the software CRC-32 in the application there were no rejections and that check failed in 1 of 8 runs (0 of 2 for the 2.x firmware); the remaining failure is a write into that stack array (the watermark stays at 2.9 KB free) and is an open item for the Valve firmware. The application only checks metadata and persistent records, so the software CRC costs nothing measurable; the bootloader, which checks the whole image on every boot, uses the CRC unit.
 
-## LaunchCore 4: one bootloader, version 2
+## LaunchCore 4: one bootloader
 
 LaunchCore 4.0.0 makes two bootloader copies the default; the PowerBoard opts
 out with `LAUNCHCORE_BOOTLOADER_COPIES 0` in
@@ -104,9 +104,10 @@ application's delta OTA receiver carries application images only, so a
 bootloader copy could not be updated over the air anyway. The flash layout
 above stays as it is.
 
-The same header sets `LAUNCHCORE_BOOTLOADER_VERSION 2`. Boards flashed before
-LaunchCore 4 run version 1 (LaunchCore's default, never set here before). The
-new bootloader reaches a board through a wired factory flash.
+With 4.0.0 the same header set `LAUNCHCORE_BOOTLOADER_VERSION 2` (3 since
+4.1.0, below). Boards flashed before LaunchCore 4 run version 1 (LaunchCore's
+default, never set here before). The new bootloader reaches a board through a
+wired factory flash.
 
 With 3.4.0, 3.5.0 and 4.0.0 nothing else changes for the PowerBoard (no
 thermal driver, no recovery link, no first stage). The Release build is
@@ -154,6 +155,31 @@ the bootloader rejected Slot A. Three changes, on every LaunchCore board:
 - **Size:** the Release signing bootloader is 20,672 B of 32,768 (was 20,160 B).
 - **Recovery:** when nothing can boot, it has no recovery link; it stays in the bootloader (it never returns from `main()` into the startup idle loop any more), feeds the watchdog so a running IWDG does not turn the fault into a reset loop that rewrites metadata on every boot, and keeps its pins in their reset state. There is no status LED in the bootloader. Reflash over SWD (or the ROM DFU loader with BOOT0). LaunchCore does not jump into the ROM bootloader itself: that loader drives communication pins (USART, FDCAN, SPI, I2C, USB) that a flight board may also wire to outputs.
 
+## LaunchCore 4.1.0: flash ECC in the bootloader, version 3
+
+LaunchCore 4.1.0 (`ae6c7b2`) changes the bootloader only. A power loss while a
+flash word is programmed (a metadata commit, which also holds the trial-boot
+counter, or a staged image) can leave a word whose ECC fails. Reading it
+raised an NMI, and the startup file's handler looped forever, so the board
+hung on every boot (a DAQ, 2026-09-22, torn metadata page). The 4.1.0
+bootloader reads every boot-flow word inside LaunchCore's read guard: a double
+error makes that read damaged content (the other metadata page, the other
+slot, a rejected staged image), and LaunchCore's `NMI_Handler` returns for it;
+any other NMI resets. Metadata that the storage driver cannot read now means
+recovery instead of a boot from an uninitialised record. LaunchCore picks the
+STM32G4 (`FLASH_ECCR`) registers by part; the board sets nothing. The
+bootloader uses the CubeMX startup file, whose `NMI_Handler` is weak, so
+LaunchCore's handler is the one linked; the board defines no bootloader NMI
+handler of its own (`LAUNCHCORE_BOARD_NMI_HANDLER` is not set). The
+application's NMI handling is unchanged. LaunchCore's `docs/flash_ecc.md`
+lists the limits.
+
+`LAUNCHCORE_BOOTLOADER_VERSION` is 3 (4.0.0 builds report 2). The new
+bootloader reaches a board through a wired factory flash only; the delta OTA
+carries application images. Release sizes with 4.1.0: signing bootloader
+21,240 B of 32,768 (11,528 B spare; 4.0.0: 20,744 B), application 406,336 B of
+458,240.
+
 ## Hardware checks before flight (HITL)
 
 - [ ] Wired factory flash of the new layout (`./build.py flash --release --method stm32prog-cli`, factory image, persistent store erased): the bootloader region grew to 32 KiB and slot A moved to `0x08008000`, so a board running a 2.x image cannot be moved by OTA or an app-only flash.
@@ -167,3 +193,4 @@ the bootloader rejected Slot A. Three changes, on every LaunchCore board:
 - [ ] Factory flash over stale metadata: on a board that has run an older image (both metadata pages valid), `./build.py flash --release --method stm32prog-cli` erases 0x0807E000-0x0807FFFF (both metadata pages and the store) as printed, and the new image boots and confirms. Read back: metadata0 holds a sequence-1 record with the new image's hash and Slot A CONFIRMED; metadata1 is blank (`tools/metadata_decode.py` in the LaunchCore checkout, or `STM32_Programmer_CLI -r32 0x0807E000 0x40`). The same with `--keep-persist` (metadata still erased, store kept).
 - [ ] Adoption: with the board running a confirmed signed image, write a *different* team-signed packaged image to Slot A only (`STM32_Programmer_CLI -c port=SWD -w <Board>.launchcore.img 0x08008000 -v -rst`, no erase of the metadata). It boots; metadata shows Slot A PENDING with the new hash and boot_attempts 1, then CONFIRMED once the application confirms. Repeat with an unsigned (`--no-sign`) image: it does not run, Slot A is marked BAD, the board stays in the bootloader; re-flash the signed image and it is adopted again (PENDING, then CONFIRMED).
 - [ ] Recovery hold: with no valid image (e.g. the unsigned image above), the board stays in the bootloader for minutes without resetting; the metadata sequence does not climb across power cycles.
+- [ ] LaunchCore 4.1.0 bootloader (version 3): after the wired factory flash the board boots and confirms the signed image. On a spare board only (never a flight board), a torn metadata word (power cut during a metadata commit, or a word program stopped halfway over SWD) does not hang the bootloader: it boots the image the other metadata page names (LaunchCore `docs/flash_ecc.md`, bench check).
