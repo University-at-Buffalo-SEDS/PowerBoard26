@@ -5,6 +5,7 @@ from pathlib import Path
 import subprocess
 import tempfile
 import unittest
+from corelib_src import corelib_include
 ROOT=Path(__file__).resolve().parents[1]
 # The authority slice judges station stamps with the SDK's network-stamp
 # window (modelled in the fixture against its clock).
@@ -19,7 +20,7 @@ class OtaLifecycleTests(unittest.TestCase):
    p=Path(tmp);a=p/'authority.c';a.write_text('#include "board_recovery_transport.h"\n#include "board_recovery_floor.h"\n#include "persistent_store.h"\n'+STAMP_HEADER+authority)
    cmd=['cc','-std=c11','-DTELEMETRY_ENABLED','-Wall','-Wextra','-Werror','-g','-fsanitize=address,undefined','-fno-omit-frame-pointer','-fno-pie','-no-pie']
    if ROOT.name=='DAQ-Board':cmd+=['-DDATA4_DAQ']
-   cmd+=['-I'+str(fixture),'-I'+str(ROOT/'Core/Inc'),'-I'+str(ROOT/'Bootloader'),*[str(ROOT/'Core/Src'/n) for n in ['ota_stream.c','flight_state_cache.c','board_recovery_query.c']],str(a),str(fixture/'harness.c'),'-o',str(p/'test')]
+   cmd+=['-I'+str(fixture),'-I'+str(ROOT/'Core/Inc'),'-I'+str(corelib_include()),'-I'+str(ROOT/'Bootloader'),*[str(ROOT/'Core/Src'/n) for n in ['ota_stream.c','flight_state_cache.c','board_recovery_query.c']],str(a),str(fixture/'harness.c'),'-o',str(p/'test')]
    subprocess.run(cmd,check=True)
    for case in CASES:
     with self.subTest(case=case):subprocess.run([str(p/'test'),case],check=True,timeout=10)

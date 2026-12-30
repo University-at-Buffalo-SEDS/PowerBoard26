@@ -22,6 +22,7 @@ import tempfile
 import unittest
 
 from test_cache_reset_owner import HARNESS as RESET_HARNESS, HEADERS as RESET_HEADERS
+from corelib_src import corelib_include
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -219,7 +220,7 @@ def _build_and_run(code: str, headers=None, sources=()) -> None:
         (p / 'harness.c').write_text(code)
         exe = p / 'test'
         subprocess.run(['cc', '-DTELEMETRY_ENABLED=1', '-std=c11', '-Wall', '-Wextra', '-Werror',
-                        '-Wno-unused-function', '-I', str(p), '-I', str(ROOT / 'Core/Inc'),
+                        '-Wno-unused-function', '-I', str(p), '-I', str(ROOT / 'Core/Inc'), '-I', str(corelib_include()),
                         *[str(ROOT / s) for s in sources], str(p / 'harness.c'), '-o', str(exe)],
                        check=True)
         subprocess.run([str(exe)], check=True)
