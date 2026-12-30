@@ -21,15 +21,49 @@ CoreLib's include path is used.
 
 | was in this repository | now | this board's name for it |
 |---|---|---|
+| the two unchecked `(void)seds_dtype_set_scheduling_class(..., -1)` lines in `telemetry_configure_timesync_locked()` | CoreLib SAFETY `seds_core_declare_safety_types()` with the table `k_telemetry_safety` in `telemetry.c`, called by service `TELEMETRY_SERVICE_SAFETY` | `telemetry_declare_safety_locked()` |
+| `payload_compress_threshold = SIZE_MAX` and `batch_max_delay_ms = 0` in `init_telemetry_router_locked()` | CoreLib SAFETY `seds_core_tuning_no_batch(true)`, still before `seds_router_new()` | the board keeps its own `reliable_retransmit_ms = 400` / `reliable_max_retries = 3` read-modify-write just before it |
 | `network_stamp.h` (48-bit stamp key, 0 = none) | CoreLib STAMP `seds/core/stamp.h` | `network_stamp.h` keeps `network_stamp_key/epoch/ms`, `NETWORK_STAMP_OF`, `NETWORK_STAMP_MS_MASK` as macros |
 | `board_temperature_math.h` | CoreLib HEALTH `seds_core_temperature_convert()` / `seds_core_temperature_pack()` | `board_temperature_math.h` keeps `board_temperature_convert/pack` as macros |
 | BOARD_HEALTH words 0..4 and the TLSF words 7..10 with flag bit 0 in `board_health_poll()` | CoreLib HEALTH `seds_core_health_begin()`, `seds_core_health_put_tlsf()` | word 6 (watchdog mask, service faults, time-sync health), words 11..23 and the temperature flags stay in `board_health.c` |
 
+## The safety types
+
+`k_telemetry_safety` declares **ABORT and FLIGHT_COMMAND** urgent, the same
+two types as before. VALVE_COMMAND and ACTUATOR_COMMAND are added with the
+SEDSnet 11.1 bump, in the same commit: under SEDSnet 11.0 an urgent type is
+scheduled at 255 instead of its schema priority (200, or 254 as a small
+control) in this board's queues, so declaring them now would change where
+the board serves them relative to time sync and other traffic. Their CAN
+arbitration band would not change (both values are in the `>= 200` band of
+`board_can_priority.h`), and this board neither sends nor consumes them.
+
+Under SEDSnet 11.0, SEDSnet still protects the name `ABORT` itself (never
+completed, never retired by a forgotten peer) and never batches `*_COMMAND`;
+the urgent table adds the scheduling priority. From SEDSnet 11.1 the urgent
+table is the only protection, which is why the declaration is checked.
+
+CoreLib checks every type before declaring any (an unknown type declares
+none; a full urgent table keeps those declared before it) and checks every
+SEDSnet result. **On a failure the board keeps running**: the declaration is
+an optional service like time sync or OTA. `telemetry_start_services_locked()`
+runs it first, before time sync (the order the two lines always had), and a
+failure
+
+- prints `Error: failed services 0x10 (<result>)` on the board's stdout,
+- sets bit `0x10` of `g_telemetry_service_faults`, sent in BOARD_HEALTH word 6
+  bits 16..23 (so word 6 bit 20), and fails the simulator qualification (its
+  `service_faults` probe must stay 0),
+- is retried every `TELEMETRY_SERVICE_RETRY_MS` (5 s) until it succeeds; the
+  router, CAN side, discovery and BOARD_HEALTH keep running meanwhile.
+
+`seds_core_safety_failed_type()` names the type it stopped at (debugger).
+`tests/test_router_lifecycle.py` (case `10`) shows the router staying up, the
+fault bit set and the retry clearing it.
+
 ## Not moved yet
 
-- **SAFETY** (the urgent declaration of the safety types and the SEDSnet
-  tuning) and **LOG** (`log_error_*`, `print_telemetry_error`): next, each in
-  its own change.
+- **LOG** (`log_error_*`, `print_telemetry_error`): next, in its own change.
 - **ROUTER**: not identical. `log_telemetry_asynchronous()` here sends with
   `seds_router_log_typed()`, CoreLib's queued variant with
   `seds_router_log_queue_typed()`, and `log_telemetry_asynchronous_at()` has no
@@ -46,4 +80,4 @@ CoreLib's include path is used.
 `SEDS_CORELIB_DIR` / `FETCHCONTENT_SOURCE_DIR_SEDS_CORELIB`) and clones the
 pinned commit into `.deps/` when no build has fetched it yet. Host tests that
 compile board sources take `-I corelib_include()`; tests that read moved code
-read it with `corelib_src(<file>)`.
+read `corelib_src("safety.c")`.

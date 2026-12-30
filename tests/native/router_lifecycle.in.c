@@ -6,6 +6,7 @@
 #include <errno.h>
 static void pause_registration(void);
 #include "sedsnet_config.h"
+#include "seds/corelib.h"
 #include "flight_state_cache.h"
 #include "persistent_store.h"
 #include <assert.h>
@@ -206,7 +207,10 @@ static __attribute__((unused)) int radio_uart_subscribe_rx(void(*cb)(const uint8
 static __attribute__((unused)) SedsResult radio_tx_send(const uint8_t*p,size_t n,uint8_t pri,void*u){return tx_send_with_priority(p,n,pri,u);}
 static __attribute__((unused)) SedsResult telemetry_uart_tx_send(const uint8_t*p,size_t n,void*u){return tx_send_with_priority(p,n,0,u);}
 static __attribute__((unused)) void telemetry_uart_set_side_id(int32_t id){(void)id;}
-static SedsResult telemetry_configure_timesync_locked(SedsRouter*r){assert(r);return fail_stage==2?SEDS_ERR:SEDS_OK;}
+/* CoreLib SAFETY declarations (service 0x10) always precede time sync. */
+static unsigned safety_declarations;
+static SedsResult telemetry_declare_safety_locked(SedsRouter*r){assert(r);safety_declarations++;return fail_stage==10?SEDS_ERR:SEDS_OK;}
+static SedsResult telemetry_configure_timesync_locked(SedsRouter*r){assert(r&&safety_declarations);return fail_stage==2?SEDS_ERR:SEDS_OK;}
 static unsigned underglow_inits;
 static __attribute__((unused)) SedsResult av_bay_underglow_init(SedsRouter*r){assert(r);underglow_inits++;return fail_stage==9?SEDS_ERR:SEDS_OK;}
 static __attribute__((unused)) SedsResult flight_buzzer_init(SedsRouter*r){assert(r);return SEDS_OK;}
@@ -296,16 +300,16 @@ int main(int argc,char**argv){
    * is fixture cleanup, not a claim of automatic firmware lock recovery. */
   unlock_failure=0;assert(!pthread_mutex_unlock(&g_telemetry_mutex.mutex));
  }else{
-  unsigned stage=(unsigned)strtoul(argv[2],NULL,10);assert(stage>=1&&stage<=9);
-  if((stage>=2&&stage<=5)||stage==9){
+  unsigned stage=(unsigned)strtoul(argv[2],NULL,10);assert(stage>=1&&stage<=10);
+  if((stage>=2&&stage<=5)||stage==9||stage==10){
    /* Relay first: once the router and its CAN side exist, an optional
     * service failure (timesync config 2, OTA 3, flight-state enable 4 /
-    * callback 5, underglow 9) publishes the router, records a fault and
+    * callback 5, underglow 9, safety-type declaration 10) publishes the router, records a fault and
     * retries in the background. Nothing is freed: no DISCOVERY_LEAVE storm,
     * and CAN traffic and BOARD_HEALTH keep flowing. */
    uint32_t bit=stage==2?TELEMETRY_SERVICE_TIMESYNC:stage==3?TELEMETRY_SERVICE_OTA:
-     stage==9?TELEMETRY_SERVICE_UNDERGLOW:TELEMETRY_SERVICE_FLIGHT_STATE;
-   fail_stage=(stage==2||stage==3||stage==9)?stage:0;fail_enable=stage==4;fail_callback=stage==5;
+     stage==9?TELEMETRY_SERVICE_UNDERGLOW:stage==10?TELEMETRY_SERVICE_SAFETY:TELEMETRY_SERVICE_FLIGHT_STATE;
+   fail_stage=(stage==2||stage==3||stage==9||stage==10)?stage:0;fail_enable=stage==4;fail_callback=stage==5;
    assert(init_telemetry_router()==SEDS_OK&&g_router.created==1&&g_router.r==router);
    assert(allocations==1&&frees==0&&g_router_retry_after_ms==0&&g_telemetry_service_faults==bit);
    assert(bit!=TELEMETRY_SERVICE_FLIGHT_STATE||g_cache_router==NULL);
