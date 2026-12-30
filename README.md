@@ -4,7 +4,7 @@
 
 PowerBoard26 targets the STM32G491 and participates in the avionics SEDSNet
 CAN-FD network. It uses rolling SEDSNet `main`, SEDS LaunchCore 4.2 (pinned commit; one bootloader copy, see [docs/launchcore-security.md](docs/launchcore-security.md))
-and SEDS CoreLib 0.1.1 (pinned commit; the safety-type declaration, SEDSnet
+and SEDS CoreLib 0.1.1 (pinned commit; the safety-type declaration, the error log, SEDSnet
 tuning, network stamp keys and shared BOARD_HEALTH words, see
 [docs/corelib.md](docs/corelib.md)), fetched by CMake without submodules. Linker scripts, bootloader placement, firmware slot,
 OTA delta storage, and persistent-data storage are derived from
